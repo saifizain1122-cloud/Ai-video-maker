@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prompt video maker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+/* layout: controls column beside a sticky video preview, stacked on phones */
+:root{--bg:#f2f4f8;--card:#fff;--fg:#151a2b;--mut:#596078;--line:#d5d9e6;--acc:#3b45d6;--on:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11131c;--card:#1a1d2a;--fg:#eceef7;--mut:#a4aac2;--line:#31364a;--acc:#98a0ff;--on:#10122a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11131c;--card:#1a1d2a;--fg:#eceef7;--mut:#a4aac2;--line:#31364a;--acc:#98a0ff;--on:#10122a;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,sans-serif;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:940px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+h1{font:700 28px/1.2 "Space Grotesk",sans-serif;margin:0 0 4px}
+h2{font:500 18px "Space Grotesk",sans-serif;margin:22px 0 8px}
+p{margin:0 0 8px;color:var(--mut)}
+textarea,input,select,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea,input[type=text],input[type=file]{width:100%}
+textarea{resize:vertical}
+button{cursor:pointer;font-weight:600}
+button.go{background:var(--acc);border-color:var(--acc);color:var(--on)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.scene{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:6px}
+.scene b{font-family:"Space Grotesk",sans-serif}
+aside{position:sticky;top:env(safe-area-inset-top,0px)}
+canvas{width:100%;max-width:320px;aspect-ratio:9/16;border-radius:10px;display:block;background:#151a2b}
+#msg{min-height:1.5em;margin-top:8px}
+label{display:block;margin-top:8px}
+@media (max-width:720px){main{grid-template-columns:minmax(0,1fr)}aside{position:static}canvas{margin:auto}}
+</style>
+</head>
+<body style="margin:0">
+<main>
+<div>
+<h1>Prompt video maker</h1>
+<p>Type your script, one sentence for each scene, then make your video.</p>
+<textarea id="idea" rows="3" placeholder="Example: Wake up early. Drink water. Take a short walk."></textarea>
+<div class="row">
+<select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="hi-IN">Hindi</option></select>
+<button class="go" id="write">Make scenes</button>
+<button id="add">Add scene</button>
+</div>
+<p id="msg" role="status"></p>
+<h2>Scenes</h2>
+<div id="list"></div>
+<h2>Voice-over</h2>
+<p>"Hear preview" reads the scenes with your browser's voice. That voice cannot be saved inside the video. To get sound in the saved video, record the voice-over on your phone and add the file here.</p>
+<input type="file" id="voice" accept="audio/*" aria-label="Voice-over audio file">
+</div>
+<aside>
+<canvas id="cv" width="720" height="1280" aria-label="Video preview"></canvas>
+<div class="row">
+<button id="play">Hear preview</button>
+<button class="go" id="make">Make video</button>
+<button id="save" hidden>Save video</button>
+</div>
+<p id="status" role="status">Keep this tab open while the video is being made.</p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
+const hues=[232,265,190,335,155,25];
+let scenes=[
+ {title:"Example video",text:"Type your script and press Make scenes.",img:null},
+ {title:"Add pictures",text:"Choose a photo for each scene.",img:null}];
+let busy=false,blob=null,ext='webm';
+
+function wrap(t,max){const out=[];let line='';for(const w of t.split(/\s+/)){const n=line?line+' '+w:w;if(g.measureText(n).width>max&&line){out.push(line);line=w}else line=n}if(line)out.push(line);return out}
+function draw(i,p){
+ const s=scenes[i]||{title:'',text:'',img:null},W=720,H=1280,h=hues[i%hues.length];
+ if(s.img){const k=Math.max(W/s.img.width,H/s.img.height)*(1+.08*p),w=s.img.width*k,hh=s.img.height*k;g.drawImage(s.img,(W-w)/2,(H-hh)/2,w,hh)}
+ else{const gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,`hsl(${h} 65% 45%)`);gr.addColorStop(1,`hsl(${h+50} 60% 18%)`);g.fillStyle=gr;g.fillRect(0,0,W,H);
+  g.fillStyle='rgba(255,255,255,.09)';g.beginPath();g.arc(W*(.2+.5*p),320,230,0,7);g.fill()}
+ g.textAlign='center';g.fillStyle='#fff';g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=12;
+ g.font='700 68px "Space Grotesk",sans-serif';wrap(s.title,620).slice(0,4).forEach((l,n)=>g.fillText(l,360,300+n*82));
+ g.shadowBlur=0;g.font='600 40px Inter,sans-serif';const lines=wrap(s.text,590).slice(0,8),top=1180-lines.length*54;
+ if(s.text){g.fillStyle='rgba(0,0,0,.6)';g.fillRect(40,top-52,640,lines.length*54+40);g.fillStyle='#fff';lines.forEach((l,n)=>g.fillText(l,360,top+n*54))}
+}
+function changed(i){blob=null;$('save').hidden=true;draw(i,0)}
+function render(){
+ $('list').replaceChildren(...scenes.map((s,i)=>{
+  const d=document.createElement('div');d.className='scene';
+  d.innerHTML=`<b></b><input type="text" id="t${i}" aria-label="Scene title"><textarea id="x${i}" rows="2" aria-label="Words spoken in this scene"></textarea><label>Picture <input type="file" id="f${i}" accept="image/*"></label><div><button>Remove scene</button></div>`;
+  d.querySelector('b').textContent='Scene '+(i+1)+(s.img?' (picture added)':'');
+  const t=d.querySelector('input'),x=d.querySelector('textarea');t.value=s.title;x.value=s.text;
+  t.oninput=()=>{s.title=t.value;changed(i)};x.oninput=()=>{s.text=x.value;changed(i)};
+  d.querySelector('input[type=file]').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{s.img=await createImageBitmap(f);changed(i);d.querySelector('b').textContent='Scene '+(i+1)+' (picture added)'}catch{$('msg').textContent='That picture could not be opened. Try a JPG or PNG.'}};
+  d.querySelector('button').onclick=()=>{if(busy)return;scenes.splice(i,1);render();changed(0)};
+  return d}));
+}
+$('add').onclick=()=>{if(busy)return;scenes.push({title:'New scene',text:'',img:null});render();changed(scenes.length-1)};
+$('write').onclick=()=>{
+ if(busy)return;
+ const parts=$('idea').value.split(/[.!?।\n]+/).map(x=>x.trim()).filter(Boolean).slice(0,12);
+ if(!parts.length){$('msg').textContent='Type your script first.';return}
+ scenes=parts.map((x,i)=>({title:'Part '+(i+1),text:x,img:null}));render();changed(0);$('msg').textContent='Scenes ready. Edit them or add pictures.';
+};
+$('play').onclick=()=>{
+ if(busy)return;
+ if(!window.speechSynthesis){$('status').textContent='This browser has no preview voice.';return}
+ speechSynthesis.cancel();
+ const say=i=>{if(i>=scenes.length||busy)return;draw(i,0);const u=new SpeechSynthesisUtterance(scenes[i].title+'. '+scenes[i].text);u.lang=$('lang').value;u.onend=()=>say(i+1);speechSynthesis.speak(u)};
+ say(0);
+};
+$('make').onclick=async()=>{
+ if(busy||!scenes.length)return;
+ if(!window.MediaRecorder||!cv.captureStream){$('status').textContent='This browser cannot make videos. Open this page in Google Chrome.';return}
+ busy=true;$('make').disabled=true;$('save').hidden=true;window.speechSynthesis&&speechSynthesis.cancel();
+ let ac,src,failed='';
+ try{
+  const stream=cv.captureStream(30),file=$('voice').files[0];
+  let dur=scenes.map(s=>Math.max(3,(s.title+' '+s.text).split(/\s+/).length*.42));
+  if(file){ac=new AudioContext();await ac.resume();const buf=await ac.decodeAudioData(await file.arrayBuffer()),out=ac.createMediaStreamDestination();src=ac.createBufferSource();src.buffer=buf;src.connect(out);stream.addTrack(out.stream.getAudioTracks()[0]);const sum=dur.reduce((a,b)=>a+b);dur=dur.map(d=>d*buf.duration/sum)}
+  const type=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  ext=type&&type.startsWith('video/mp4')?'mp4':'webm';
+  const rec=new MediaRecorder(stream,type?{mimeType:type}:{}),parts=[];
+  rec.ondataavailable=e=>parts.push(e.data);
+  const done=new Promise((ok,no)=>{rec.onstop=ok;rec.onerror=no});
+  const total=dur.reduce((a,b)=>a+b);
+  draw(0,0);rec.start();src&&src.start();const t0=performance.now();
+  await new Promise(ok=>{const tick=()=>{let t=(performance.now()-t0)/1000;if(document.hidden){failed='The video stopped because the tab was hidden. Make it again and keep this tab open.';return ok()}if(t>=total)return ok();$('status').textContent=`Making video: ${Math.round(t/total*100)}%`;let i=0;while(t>dur[i]){t-=dur[i];i++}draw(i,t/dur[i]);setTimeout(tick,33)};tick()});
+  rec.stop();await done;
+  if(!failed){blob=new Blob(parts,{type:rec.mimeType});$('save').hidden=false;$('status').textContent='Video ready. Press Save video.'}else $('status').textContent=failed;
+ }catch{$('status').textContent='The video could not be made. If you added audio, try an MP3 file.'}
+ try{src&&src.stop()}catch{}ac&&ac.close();busy=false;$('make').disabled=false;
+};
+$('save').onclick=()=>{
+ if(!blob)return;
+ const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download='my-video.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);
+};
+render();draw(0,0);document.fonts&&document.fonts.ready.then(()=>draw(0,0));
+</script>
+</body>
+</html>
